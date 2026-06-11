@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ガーデニング 水やりスケジュール</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-emerald-50 text-stone-800 min-h-screen">
+<div class="max-w-5xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold">ガーデニング 水やりスケジュール</h1>
+    <p class="text-sm text-stone-600">植物80種プリセット+鉢サイズ+季節 → 推奨水やり頻度を自動算出。最大30鉢を管理。</p>
+  </header>
+
+  <section class="bg-white rounded shadow p-3 mb-4">
+    <h2 class="text-lg font-semibold mb-2">鉢登録</h2>
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-2 text-sm">
+      <select id="iCategory" class="border rounded px-2 py-1" aria-label="種類">
+        <option value="vegetable">野菜</option>
+        <option value="herb">ハーブ</option>
+        <option value="flower">花</option>
+        <option value="fruit">果樹</option>
+      </select>
+      <select id="iPlant" class="border rounded px-2 py-1 md:col-span-2" aria-label="植物"></select>
+      <select id="iPot" class="border rounded px-2 py-1" aria-label="鉢サイズ">
+        <option value="small">小 (≤15cm)</option>
+        <option value="medium">中 (16-30cm)</option>
+        <option value="large">大 (31cm+)</option>
+      </select>
+      <select id="iSeason" class="border rounded px-2 py-1" aria-label="季節">
+        <option value="spring">春</option>
+        <option value="summer">夏</option>
+        <option value="autumn">秋</option>
+        <option value="winter">冬</option>
+      </select>
+      <input id="iLast" type="date" class="border rounded px-2 py-1" aria-label="最終水やり日">
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+      <span class="text-xs">推奨頻度: <span id="freqPreview" class="font-bold text-emerald-700">—</span></span>
+      <button id="addBtn" class="bg-emerald-600 text-white px-3 py-1 rounded hover:bg-emerald-700">追加</button>
+      <button id="waterAll" class="bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200">全て今日水やり</button>
+      <span id="status" class="text-xs text-stone-500" role="status"></span>
+    </div>
+  </section>
+
+  <section class="bg-white rounded shadow p-3 mb-4">
+    <h2 class="text-lg font-semibold mb-2">鉢一覧（<span id="potCount">0</span>/30）</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs min-w-[640px]">
+        <thead class="bg-stone-100">
+          <tr>
+            <th class="p-1 text-left">植物</th>
+            <th class="p-1">鉢</th>
+            <th class="p-1">季節</th>
+            <th class="p-1">頻度</th>
+            <th class="p-1">最終</th>
+            <th class="p-1">次回</th>
+            <th class="p-1">状態</th>
+            <th class="p-1">操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="text-xs text-stone-500 mt-1">状態: <span class="text-red-600 font-bold">赤</span>=期限超過 / <span class="text-yellow-600 font-bold">黄</span>=本日 / <span class="text-green-600 font-bold">緑</span>=予定先</div>
+  </section>
+
+  <section class="bg-white rounded shadow p-3 mb-4">
+    <h2 class="text-lg font-semibold mb-2">水やり履歴（直近30日）</h2>
+    <div class="flex gap-2 mb-2">
+      <button id="exportCsv" class="bg-indigo-600 text-white text-sm px-3 py-1 rounded hover:bg-indigo-700">CSVエクスポート</button>
+      <button id="clearHistory" class="bg-red-100 text-red-700 text-sm px-3 py-1 rounded hover:bg-red-200">履歴消去</button>
+    </div>
+    <div id="history" class="text-xs text-stone-700 space-y-1 max-h-60 overflow-y-auto"></div>
+  </section>
+
+  <footer class="text-xs text-stone-500 text-center py-4">ローカル保存のみ・外部送信なし</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const SLUG = "garden_";
+  const KEY_POTS = SLUG + "pots";
+  const KEY_HISTORY = SLUG + "history";
+  const MAX_POTS = 30;
+  const HISTORY_DAYS = 30;
+
+  // 80植物プリセット
+  const PLANTS = {
+    vegetable: ["トマト","きゅうり","なす","ピーマン","レタス","キャベツ","ほうれん草","小松菜","にんじん","大根","じゃがいも","玉ねぎ","ブロッコリー","アスパラ","オクラ","ズッキーニ","かぼちゃ","とうもろこし","えだまめ","ねぎ"],
+    herb: ["バジル","ミント","ローズマリー","タイム","オレガノ","セージ","パセリ","チャイブ","コリアンダー","ラベンダー","レモンバーム","ディル","フェンネル","タラゴン","チャービル","ステビア","カモミール","レモングラス","しそ","みょうが"],
+    flower: ["チューリップ","バラ","マリーゴールド","ヒマワリ","アサガオ","パンジー","ビオラ","ペチュニア","ガーベラ","ダリア","コスモス","スイートピー","ジニア","サルビア","インパチェンス","ゼラニウム","シクラメン","プリムラ","クリスマスローズ","スイセン","ヒヤシンス","ラナンキュラス","アネモネ","カーネーション","キンセンカ","デイジー","ナスタチウム","アゲラタム","ベゴニア","アジサイ"],
+    fruit: ["みかん","レモン","いちじく","ブルーベリー","ラズベリー","いちご","ぶどう","柿","りんご","梅"]
+  };
+
+  // 基本水やり頻度（季節別の日間隔）  種別 -> {season: 日数}
+  // 1=毎日, 2=隔日, 3.5=週2, 7=週1, 15=月2
+  const BASE = {
+    vegetable: {spring:2, summer:1, autumn:2, winter:3.5},
+    herb:      {spring:2, summer:2, autumn:3.5, winter:7},
+    flower:    {spring:2, summer:1, autumn:2, winter:3.5},
+    fruit:     {spring:3.5, summer:2, autumn:3.5, winter:7}
+  };
+
+  function freqDays(category, pot, season){
+    let d = BASE[category][season];
+    // 鉢サイズ補正: 小=乾きやすい, 大=保水
+    if (pot==="small") d = d * 0.7;
+    else if (pot==="large") d = d * 1.4;
+    // 5段スナップ
+    const buckets = [1, 2, 3.5, 7, 15];
+    let best = buckets[0], bestDiff = Math.abs(buckets[0]-d);
+    buckets.forEach(b=>{ const diff = Math.abs(b-d); if (diff<bestDiff){best=b; bestDiff=diff;} });
+    return best;
+  }
+
+  function freqLabel(d){
+    return {1:"日",2:"隔日",3.5:"週2",7:"週1",15:"月2"}[d] || `${d}日毎`;
+  }
+
+  const $ = s=>document.querySelector(s);
+
+  let pots = load(KEY_POTS, []);
+  let history = load(KEY_HISTORY, []);
+
+  function load(key, def){
+    try { return JSON.parse(localStorage.getItem(key)||JSON.stringify(def)); } catch(e){ return def; }
+  }
+  function save(){
+    localStorage.setItem(KEY_POTS, JSON.stringify(pots));
+    pruneHistory();
+    localStorage.setItem(KEY_HISTORY, JSON.stringify(history));
+  }
+  function pruneHistory(){
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate()-HISTORY_DAYS);
+    const cs = cutoff.toISOString().slice(0,10);
+    history = history.filter(h=>h.date >= cs);
+  }
+  function escapeHtml(s){
+    return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  }
+
+  // populate plant select
+  const iCat = $("#iCategory");
+  const iPlant = $("#iPlant");
+  function refreshPlantOpts(){
+    const c = iCat.value;
+    iPlant.innerHTML = "";
+    PLANTS[c].forEach(name=>{
+      const o = document.createElement("option");
+      o.value = name; o.textContent = name;
+      iPlant.appendChild(o);
+    });
+  }
+  iCat.addEventListener("change", ()=>{ refreshPlantOpts(); updatePreview(); });
+  refreshPlantOpts();
+
+  // default date today
+  const todayStr = ()=>new Date().toISOString().slice(0,10);
+  $("#iLast").value = todayStr();
+
+  function updatePreview(){
+    const d = freqDays(iCat.value, $("#iPot").value, $("#iSeason").value);
+    $("#freqPreview").textContent = freqLabel(d);
+  }
+  ["iPot","iSeason"].forEach(id=>$("#"+id).addEventListener("change", updatePreview));
+  updatePreview();
+
+  function nextDate(lastStr, days){
+    const last = new Date(lastStr+"T00:00:00");
+    const next = new Date(last.getTime() + Math.round(days*86400000));
+    return next.toISOString().slice(0,10);
+  }
+
+  function dayDiff(aStr, bStr){
+    const a = new Date(aStr+"T00:00:00");
+    const b = new Date(bStr+"T00:00:00");
+    return Math.round((a-b)/86400000);
+  }
+
+  function renderRows(){
+    const rows = $("#rows");
+    rows.innerHTML = "";
+    if (!pots.length){
+      rows.innerHTML = `<tr><td colspan="8" class="p-3 text-center text-stone-400">鉢未登録</td></tr>`;
+      $("#potCount").textContent = 0;
+      return;
+    }
+    const today = todayStr();
+    pots.forEach(p=>{
+      const days = freqDays(p.category, p.pot, p.season);
+      const next = nextDate(p.last, days);
+      const diff = dayDiff(next, today);
+      let stateCls = "text-green-600", stateLabel="予定先";
+      if (diff < 0){ stateCls="text-red-600 font-bold"; stateLabel=`${-diff}日超過`; }
+      else if (diff === 0){ stateCls="text-yellow-600 font-bold"; stateLabel="本日"; }
+      else { stateLabel = `あと${diff}日`; }
+      const rowBg = diff<0 ? "bg-red-50" : (diff===0 ? "bg-yellow-50" : "");
+      const tr = document.createElement("tr");
+      tr.className = `${rowBg} border-t border-stone-100`;
+      tr.innerHTML = `
+        <td class="p-1">${escapeHtml(p.plant)}</td>
+        <td class="p-1 text-center">${({small:"小",medium:"中",large:"大"})[p.pot]}</td>
+        <td class="p-1 text-center">${({spring:"春",summer:"夏",autumn:"秋",winter:"冬"})[p.season]}</td>
+        <td class="p-1 text-center">${freqLabel(days)}</td>
+        <td class="p-1 text-center">${p.last}</td>
+        <td class="p-1 text-center">${next}</td>
+        <td class="p-1 text-center ${stateCls}">${stateLabel}</td>
+        <td class="p-1 text-center">
+          <button data-id="${p.id}" data-act="water" class="text-blue-600 hover:underline mr-1">水やり</button>
+          <button data-id="${p.id}" data-act="del" class="text-red-600 hover:underline">削除</button>
+        </td>
+      `;
+      rows.appendChild(tr);
+    });
+    rows.querySelectorAll("button").forEach(b=>{
+      b.addEventListener("click", e=>{
+        const id = e.target.dataset.id;
+        const act = e.target.dataset.act;
+        if (act==="del"){
+          if (confirm("削除しますか？")){
+            pots = pots.filter(p=>p.id!==id);
+            save(); renderAll();
+          }
+        } else if (act==="water"){
+          waterPot(id);
+        }
+      });
+    });
+    $("#potCount").textContent = pots.length;
+  }
+
+  function waterPot(id){
+    const p = pots.find(x=>x.id===id);
+    if (!p) return;
+    const t = todayStr();
+    p.last = t;
+    history.push({date:t, plant:p.plant, id:p.id});
+    save(); renderAll();
+    flash(`${p.plant} に水やり記録`);
+  }
+
+  function renderHistory(){
+    const el = $("#history");
+    pruneHistory();
+    if (!history.length){ el.innerHTML = `<div class="text-stone-400">履歴なし</div>`; return; }
+    const sorted = history.slice().sort((a,b)=>b.date.localeCompare(a.date));
+    el.innerHTML = sorted.map(h=>`<div>${escapeHtml(h.date)} — ${escapeHtml(h.plant)}</div>`).join("");
+  }
+
+  function renderAll(){ renderRows(); renderHistory(); }
+
+  $("#addBtn").addEventListener("click", ()=>{
+    if (pots.length >= MAX_POTS){ alert(`上限${MAX_POTS}鉢に達しました`); return; }
+    const newPot = {
+      id: "p"+Date.now()+Math.random().toString(36).slice(2,5),
+      category: iCat.value,
+      plant: iPlant.value,
+      pot: $("#iPot").value,
+      season: $("#iSeason").value,
+      last: $("#iLast").value || todayStr()
+    };
+    pots.push(newPot);
+    save(); renderAll();
+    flash(`${newPot.plant} を追加`);
+  });
+
+  $("#waterAll").addEventListener("click", ()=>{
+    if (!pots.length){ return; }
+    if (!confirm("全鉢を今日水やり済みに更新しますか？")) return;
+    const t = todayStr();
+    pots.forEach(p=>{ p.last = t; history.push({date:t, plant:p.plant, id:p.id}); });
+    save(); renderAll();
+    flash("全鉢を更新");
+  });
+
+  $("#exportCsv").addEventListener("click", ()=>{
+    let csv = "date,plant\n";
+    pruneHistory();
+    history.slice().sort((a,b)=>a.date.localeCompare(b.date)).forEach(h=>{
+      csv += `${h.date},"${(h.plant||"").replace(/"/g,'""')}"\n`;
+    });
+    const blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "garden_history.csv"; a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $("#clearHistory").addEventListener("click", ()=>{
+    if (!confirm("履歴を全消去しますか？")) return;
+    history = []; save(); renderHistory();
+  });
+
+  function flash(msg){
+    const el = $("#status");
+    el.textContent = msg;
+    setTimeout(()=>{ el.textContent = ""; }, 2000);
+  }
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
